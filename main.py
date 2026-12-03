@@ -10,7 +10,7 @@ from fastapi.staticfiles import StaticFiles
 from pymysql import DataError, IntegrityError
 
 from app.api import (auth, entities, events, health, lookups, members, metrics,
-                     permissions, roles, users, visualizer)
+                     permissions, progression, roles, users, visualizer)
 from app.config.logging_config import logger
 from app.config.settings import settings
 from app.config.version import __version__
@@ -115,6 +115,10 @@ tags_metadata = [
         "description": "Management of permissions associated with roles and users. Endpoints to create, update, delete, and query permissions that define access levels within the SSGG application.",
     },
     {
+        "name": "Progression",
+        "description": "Stage progression templates, member progression cards, and leader completion marking.",
+    },
+    {
         "name": "Health",
         "description": "Health check endpoints to monitor the status and performance of the SSGG backend services. Provides basic uptime and diagnostics information.",
     },
@@ -138,6 +142,7 @@ app.include_router(members.router)
 app.include_router(users.router)
 app.include_router(events.router)
 app.include_router(entities.router)
+app.include_router(progression.router)
 app.include_router(lookups.router)
 app.include_router(health.router)
 app.include_router(roles.router)
