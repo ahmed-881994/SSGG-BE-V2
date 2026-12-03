@@ -50,10 +50,13 @@ class EventRepository(BaseRepository[Event]):
             if name:
                 query = query.filter(or_(Event.event_name_en.ilike(
                     f"%{name}%"), Event.event_name_ar.ilike(f"%{name}%")))
+            # Single-day events leave event_end_date null. Treat that as the start date
+            # so an endDate filter does not drop them.
+            effective_end = func.coalesce(Event.event_end_date, Event.event_start_date)
             if start_date:
                 query = query.filter(Event.event_start_date >= start_date)
             if end_date:
-                query = query.filter(Event.event_end_date <= end_date)
+                query = query.filter(effective_end <= end_date)
             if entity_id is not None:
                 entity_ids = [entity_id]
                 if include_children:
