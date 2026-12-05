@@ -148,13 +148,12 @@ class ProgressionRepository(BaseRepository[MemberProgressionCard]):
         team_entity_id: int,
         stage_entity_id: int,
     ) -> MemberProgressionCard:
-        card = MemberProgressionCard(
-            member_id=member_id,
-            team_entity_id=team_entity_id,
-            stage_entity_id=stage_entity_id,
-            status=CARD_STATUS_ACTIVE,
-            started_at=datetime.utcnow(),
-        )
+        card = MemberProgressionCard()
+        card.member_id = member_id
+        card.team_entity_id = team_entity_id
+        card.stage_entity_id = stage_entity_id
+        card.status = CARD_STATUS_ACTIVE
+        card.started_at = datetime.utcnow()
         self.db.add(card)
         self.db.flush()
         return card

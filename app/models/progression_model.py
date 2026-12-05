@@ -47,7 +47,7 @@ class MemberProgressionCard(Base):
     __tablename__ = "member_progression_cards"
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
-    member_id: Mapped[str] = mapped_column(String(100), ForeignKey("members.member_id"), nullable=False, index=True)
+    member_id: Mapped[str] = mapped_column(String(255), ForeignKey("members.member_id"), nullable=False, index=True)
     team_entity_id: Mapped[int] = mapped_column(Integer, ForeignKey("entities.entity_id"), nullable=False, index=True)
     stage_entity_id: Mapped[int] = mapped_column(Integer, ForeignKey("entities.entity_id"), nullable=False, index=True)
     status: Mapped[str] = mapped_column(String(20), nullable=False, default=CARD_STATUS_ACTIVE)

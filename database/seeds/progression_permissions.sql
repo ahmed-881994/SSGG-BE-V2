@@ -23,10 +23,12 @@ INSERT INTO SSGG.route_permissions (route_pattern_id, permission_id, is_required
 	 (48, 41, 1, NULL),
 	 (49, 41, 1, NULL),
 	 (50, 41, 1, NULL),
-	 (51, 39, 1, NULL),
+	 (51, 7, 1, NULL),
 	 (52, 40, 1, NULL),
 	 (53, 39, 1, NULL),
-	 (54, 39, 1, NULL);
+	 (54, 7, 1, NULL);
+-- 7 = read_member, so anyone who can open a profile can view the card.
+-- 40 = update_progression, the permission required to sign a requirement.
 
 INSERT INTO SSGG.role_permissions (role_id, permission_id, created_at, created_by) VALUES
 	 (1, 39, NOW(), 1),

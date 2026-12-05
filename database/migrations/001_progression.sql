@@ -29,7 +29,7 @@ CREATE TABLE IF NOT EXISTS `progression_requirements` (
 
 CREATE TABLE IF NOT EXISTS `member_progression_cards` (
   `id` int NOT NULL AUTO_INCREMENT,
-  `member_id` varchar(100) NOT NULL,
+  `member_id` varchar(255) CHARACTER SET utf8mb3 COLLATE utf8mb3_general_ci NOT NULL,
   `team_entity_id` int NOT NULL,
   `stage_entity_id` int NOT NULL,
   `status` varchar(20) NOT NULL DEFAULT 'Active',

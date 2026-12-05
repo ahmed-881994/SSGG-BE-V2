@@ -112,23 +112,20 @@ class ProgressionService:
             self.repo.delete_levels_for_stage(stage_entity_id)
 
             for level_in in body.levels:
-                level = ProgressionLevel(
-                    stage_entity_id=stage_entity_id,
-                    name_en=level_in.name.en or "",
-                    name_ar=level_in.name.ar,
-                    sort_order=level_in.sort_order,
-                )
+                level = ProgressionLevel()
+                level.stage_entity_id = stage_entity_id
+                level.name_en = level_in.name.en or ""
+                level.name_ar = level_in.name.ar
+                level.sort_order = level_in.sort_order
                 self.repo.add_level(level)
                 for req_in in level_in.requirements:
-                    self.repo.add_requirement(
-                        ProgressionRequirement(
-                            level_id=level.id,
-                            name_en=req_in.name.en or "",
-                            name_ar=req_in.name.ar,
-                            sort_order=req_in.sort_order,
-                            is_active=req_in.is_active,
-                        )
-                    )
+                    requirement = ProgressionRequirement()
+                    requirement.level_id = level.id
+                    requirement.name_en = req_in.name.en or ""
+                    requirement.name_ar = req_in.name.ar
+                    requirement.sort_order = req_in.sort_order
+                    requirement.is_active = req_in.is_active
+                    self.repo.add_requirement(requirement)
 
             self.repo.commit()
             return self.get_template(stage_entity_id)
@@ -150,15 +147,13 @@ class ProgressionService:
                     message=f"Level {body.level_id} not found for stage {stage_entity_id}",
                     name="LevelID",
                 )
-            req = self.repo.add_requirement(
-                ProgressionRequirement(
-                    level_id=body.level_id,
-                    name_en=body.name.en or "",
-                    name_ar=body.name.ar,
-                    sort_order=body.sort_order,
-                    is_active=True,
-                )
-            )
+            req = ProgressionRequirement()
+            req.level_id = body.level_id
+            req.name_en = body.name.en or ""
+            req.name_ar = body.name.ar
+            req.sort_order = body.sort_order
+            req.is_active = True
+            req = self.repo.add_requirement(req)
             self.repo.commit()
             return ProgressionRequirementResponse(
                 requirement_id=req.id,
@@ -321,18 +316,16 @@ class ProgressionService:
             for req in sorted(level.requirements, key=lambda r: (r.sort_order, r.id)):
                 if not req.is_active:
                     continue
-                self.repo.add_snapshot_requirement(
-                    MemberProgressionRequirement(
-                        card_id=card.id,
-                        source_requirement_id=req.id,
-                        level_name_en=level.name_en,
-                        level_name_ar=level.name_ar,
-                        level_sort_order=level.sort_order,
-                        name_en=req.name_en,
-                        name_ar=req.name_ar,
-                        sort_order=req.sort_order,
-                    )
-                )
+                snapshot = MemberProgressionRequirement()
+                snapshot.card_id = card.id
+                snapshot.source_requirement_id = req.id
+                snapshot.level_name_en = level.name_en
+                snapshot.level_name_ar = level.name_ar
+                snapshot.level_sort_order = level.sort_order
+                snapshot.name_en = req.name_en
+                snapshot.name_ar = req.name_ar
+                snapshot.sort_order = req.sort_order
+                self.repo.add_snapshot_requirement(snapshot)
         if commit:
             self.repo.commit()
         else:
@@ -357,16 +350,14 @@ class ProgressionService:
             new_snap = new_by_source.get(old_snap.source_requirement_id)
             if not new_snap:
                 continue
-            self.repo.add_completion(
-                MemberProgressionCompletion(
-                    card_id=new_card.id,
-                    snapshot_requirement_id=new_snap.id,
-                    marked_by_member_id=completion.marked_by_member_id,
-                    marked_at=completion.marked_at,
-                    leader_name_en=completion.leader_name_en,
-                    leader_name_ar=completion.leader_name_ar,
-                )
-            )
+            carried = MemberProgressionCompletion()
+            carried.card_id = new_card.id
+            carried.snapshot_requirement_id = new_snap.id
+            carried.marked_by_member_id = completion.marked_by_member_id
+            carried.marked_at = completion.marked_at
+            carried.leader_name_en = completion.leader_name_en
+            carried.leader_name_ar = completion.leader_name_ar
+            self.repo.add_completion(carried)
 
     # ------------------------------------------------------------------
     # Mark Done
@@ -404,16 +395,14 @@ class ProgressionService:
             leader_en = leader.name_en if leader else None
             leader_ar = leader.name_ar if leader else None
 
-            completion = self.repo.add_completion(
-                MemberProgressionCompletion(
-                    card_id=card_id,
-                    snapshot_requirement_id=snapshot_requirement_id,
-                    marked_by_member_id=leader_member_id,
-                    marked_at=datetime.utcnow(),
-                    leader_name_en=leader_en,
-                    leader_name_ar=leader_ar,
-                )
-            )
+            completion = MemberProgressionCompletion()
+            completion.card_id = card_id
+            completion.snapshot_requirement_id = snapshot_requirement_id
+            completion.marked_by_member_id = leader_member_id
+            completion.marked_at = datetime.utcnow()
+            completion.leader_name_en = leader_en
+            completion.leader_name_ar = leader_ar
+            completion = self.repo.add_completion(completion)
             self.repo.commit()
             return ProgressionCompletionResponse(
                 completion_id=completion.id,
