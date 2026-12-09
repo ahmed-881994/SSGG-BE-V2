@@ -1,6 +1,7 @@
 from typing import List, Optional
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query, Response
+from fastapi.responses import JSONResponse
 from sqlalchemy.orm import Session
 
 from app.config.logging_config import logger
@@ -221,7 +222,12 @@ def update_entity_member_role(entityID: int, body: RoleUpdate, db: Session = Dep
         logger.error(f"Unexpected error during role update: {str(e)}", exc_info=True)
         raise HTTPException(status_code=500, detail="Unexpected error")
     
-@router.get("/{entityID}/attendance", tags=['Entities'], response_model=EntityAttendanceResponse)
+@router.get(
+    "/{entityID}/attendance",
+    tags=['Entities'],
+    response_model=EntityAttendanceResponse,
+    response_model_exclude_unset=True,
+)
 def get_entity_attendance(
     entityID: int,
     includeChildren: Optional[bool] = Query(default=False),
@@ -233,10 +239,20 @@ def get_entity_attendance(
     """
     try:
         entity_service = EntityService(db)
-        return entity_service.get_entity_attendance(
+        # Service returns an already-aliased payload to skip heavy pydantic
+        # re-validation/serialization of large attendance trees.
+        payload = entity_service.get_entity_attendance(
             entity_id=entityID,
             include_children=includeChildren or False,
         )
+        try:
+            import orjson
+            return Response(
+                content=orjson.dumps(payload),
+                media_type="application/json",
+            )
+        except ImportError:
+            return JSONResponse(content=payload)
     except EntityDoesNotExistError as e:
         logger.error(f"Entity not found during attendance retrieval: {e.message}", exc_info=True)
         raise HTTPException(status_code=404, detail=e.message)

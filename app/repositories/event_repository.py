@@ -3,7 +3,7 @@ from typing import List, Optional
 
 from sqlalchemy import func, or_
 from sqlalchemy.exc import SQLAlchemyError
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, joinedload, selectinload
 
 from app.config.logging_config import logger
 from app.core.exceptions import ServiceError
@@ -46,7 +46,14 @@ class EventRepository(BaseRepository[Event]):
     def search_events(self, requester_member_id: str, name: Optional[str] = None, start_date: Optional[str] = None, end_date: Optional[str] = None, entity_id: Optional[int] = None, include_children: bool = False) -> list[Event]:
         """Search for events based on various criteria."""
         try:
-            query = self.db.query(Event)
+            query = (
+                self.db.query(Event)
+                .options(
+                    joinedload(Event.event_type),
+                    joinedload(Event.organizing_entity),
+                    selectinload(Event.event_entities).joinedload(EventEntity.entity),
+                )
+            )
             if name:
                 query = query.filter(or_(Event.event_name_en.ilike(
                     f"%{name}%"), Event.event_name_ar.ilike(f"%{name}%")))
@@ -73,13 +80,17 @@ class EventRepository(BaseRepository[Event]):
                             entity_ids = EntityRepository(self.db).get_descendant_entity_ids(
                                 entity_id, include_self=True
                             )
+                participating_event_ids = (
+                    self.db.query(EventEntity.event_id)
+                    .filter(EventEntity.entity_id.in_(entity_ids))
+                )
                 query = query.filter(
                     or_(
                         Event.organizing_entity_id.in_(entity_ids),
-                        Event.event_entities.any(
-                            EventEntity.entity_id.in_(entity_ids)),
-                    ))
-            return query.all()
+                        Event.event_id.in_(participating_event_ids),
+                    )
+                )
+            return query.order_by(Event.event_start_date.asc(), Event.event_id.asc()).all()
         except SQLAlchemyError as e:
             logger.error(f"Error searching events: {e}")
             raise ServiceError(message=f"Failed to search events: {str(e)}",

@@ -87,8 +87,19 @@ class EntityRepository(BaseRepository[Entity]):
             )
 
     def get_descendant_entity_ids(self, entity_id: int, include_self: bool = True) -> List[int]:
-        """Return this entity and all descendants via parent_id, with cycle protection."""
+        """Return this entity and all descendants via parent_id, with cycle protection.
+
+        Loads the parent map once, then walks the tree in memory to avoid
+        one SQL round-trip per hierarchy level.
+        """
         try:
+            rows = self.db.query(Entity.entity_id, Entity.entity_parent_id).all()
+            children_by_parent: dict[int, list[int]] = {}
+            for child_id, parent_id in rows:
+                if parent_id is None:
+                    continue
+                children_by_parent.setdefault(int(parent_id), []).append(int(child_id))
+
             visited: Set[int] = set()
             queue = deque([entity_id])
             while queue:
@@ -96,12 +107,7 @@ class EntityRepository(BaseRepository[Entity]):
                 if current in visited:
                     continue
                 visited.add(current)
-                children = (
-                    self.db.query(Entity.entity_id)
-                    .filter(Entity.entity_parent_id == current)
-                    .all()
-                )
-                for (child_id,) in children:
+                for child_id in children_by_parent.get(current, []):
                     if child_id not in visited:
                         queue.append(child_id)
             if not include_self:

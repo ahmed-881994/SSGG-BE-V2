@@ -24,6 +24,9 @@ EXCLUDED_PATHS = {
 # Methods to exclude from auditing
 EXCLUDED_METHODS = {"OPTIONS", "HEAD"}
 
+# Large read responses (attendance fan-out, etc.) — keep status/headers only.
+MAX_AUDIT_RESPONSE_BYTES = 32_768
+
 class AuditMiddleware:
     async def __call__(self, request: Request, call_next):
         """Middleware for auditing requests and responses"""
@@ -169,29 +172,33 @@ class AuditMiddleware:
         try:
             res_body = [section async for section in response.body_iterator]
             response.body_iterator = iterate_in_threadpool(iter(res_body))
-            payload_raw = res_body[0].decode() if res_body else None
-            
-            # Try to parse the payload as JSON to avoid double encoding
-            if payload_raw:
+            raw_bytes = b"".join(res_body) if res_body else b""
+            payload_raw = raw_bytes.decode("utf-8", errors="ignore") if raw_bytes else None
+
+            # Avoid json.loads + recursive mask + re-dumps on multi-MB payloads
+            # (e.g. entity attendance with includeChildren).
+            if len(raw_bytes) > MAX_AUDIT_RESPONSE_BYTES:
+                payload_to_store = {
+                    "_truncated": True,
+                    "bytes": len(raw_bytes),
+                    "preview": payload_raw[:512] if payload_raw else None,
+                }
+            elif payload_raw:
                 try:
-                    # Parse the JSON payload
                     parsed_payload = json.loads(payload_raw)
-                    # Mask sensitive data in response
-                    parsed_payload = self.mask_sensitive_response_data(parsed_payload)
-                    payload_to_store = parsed_payload
+                    payload_to_store = self.mask_sensitive_response_data(parsed_payload)
                 except json.JSONDecodeError:
-                    # If not valid JSON, check for sensitive data in raw text
                     payload_to_store = self.mask_sensitive_text(payload_raw)
             else:
                 payload_to_store = None
-            
+
             data = {
                 "payload": payload_to_store,
                 "status_code": response.status_code,
                 "headers": dict(response.headers),
             }
 
-            return json.dumps(data, default=str, ensure_ascii=False)  # Added ensure_ascii=False for better Unicode handling
+            return json.dumps(data, default=str, ensure_ascii=False)
 
         except Exception as e:
             logger.warning(f"Failed to capture response data - ", exc_info=True)
