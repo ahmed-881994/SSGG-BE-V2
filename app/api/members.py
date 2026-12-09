@@ -13,7 +13,9 @@ from app.schemas.member_schema import (MemberAttendanceResponse,
                                        MemberCreateRequest, MemberResponse,
                                        MemberUpdateRequest,
                                        SearchMembersResponse)
+from app.schemas.progression_schema import MemberProgressionHistoryResponse
 from app.services.member_service import MemberService
+from app.services.progression_service import ProgressionService
 
 router = APIRouter(prefix="/members", tags=["Members"], dependencies=[Depends(get_user_in_token)])
 
@@ -135,3 +137,21 @@ def get_member_attendance(member_id: str, from_date: Optional[date] = Query(defa
     except Exception as e:
         logger.error(f"Unexpected error: {str(e)}", exc_info=True)
         raise HTTPException(status_code=500, detail='Unexpected error')
+
+
+@router.get(
+    "/{member_id}/progression",
+    response_model=MemberProgressionHistoryResponse,
+    tags=["Progression"],
+)
+def get_member_progression(member_id: str, db: Session = Depends(get_db_session)):
+    """Active and locked progression cards for a member."""
+    try:
+        return ProgressionService(db).get_member_progression(member_id)
+    except EntityDoesNotExistError as e:
+        raise HTTPException(status_code=404, detail=e.message)
+    except ServiceError as e:
+        raise HTTPException(status_code=500, detail=e.message)
+    except Exception as e:
+        logger.error(f"Unexpected error getting member progression: {e}", exc_info=True)
+        raise HTTPException(status_code=500, detail="Unexpected error")

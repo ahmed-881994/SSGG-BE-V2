@@ -15,7 +15,9 @@ from app.schemas.entity_schema import (EntityAssign, EntityAttendanceResponse,
                                        EntityMembersResponse, EntityRemove, EntityResponse,
                                        EntitySearchResponse, EntityTransfer,
                                        RoleUpdate)
+from app.schemas.progression_schema import TeamProgressionResponse
 from app.services.entity_service import EntityService
+from app.services.progression_service import ProgressionService
 
 router = APIRouter(prefix="/entities",tags=["Entities"],
                     dependencies=[Depends(get_user_in_token)])
@@ -245,4 +247,22 @@ def get_entity_attendance(
         raise HTTPException(status_code=500, detail=e.message)
     except Exception as e:
         logger.error(f"Unexpected error during attendance retrieval: {str(e)}", exc_info=True)
+        raise HTTPException(status_code=500, detail="Unexpected error")
+
+
+@router.get(
+    "/{entityID}/progression",
+    tags=["Progression"],
+    response_model=TeamProgressionResponse,
+)
+def get_entity_progression(entityID: int, db: Session = Depends(get_db_session)):
+    """Active progression card summaries for members on this team."""
+    try:
+        return ProgressionService(db).get_team_progression(entityID)
+    except EntityDoesNotExistError as e:
+        raise HTTPException(status_code=404, detail=e.message)
+    except ServiceError as e:
+        raise HTTPException(status_code=500, detail=e.message)
+    except Exception as e:
+        logger.error(f"Unexpected error during team progression retrieval: {e}", exc_info=True)
         raise HTTPException(status_code=500, detail="Unexpected error")

@@ -26,6 +26,13 @@ from .entity_member_model import EntityMember
 from .event_entity_model import EventEntity
 from .attendance_state_model import AttendanceState
 from .attendance_model import Attendance
+from .progression_model import (
+    ProgressionLevel,
+    ProgressionRequirement,
+    MemberProgressionCard,
+    MemberProgressionRequirement,
+    MemberProgressionCompletion,
+)
 
 # Export all models for easy importing
 # This allows other modules to import all models with:
@@ -48,6 +55,10 @@ __all__ = [
     "EntityMember",   # Entity-member relationships
     "AttendanceState", # Attendance status types
     "Attendance",      # Attendance records
-    "EventEntity"     # Event-entity relationships
-    
+    "EventEntity",     # Event-entity relationships
+    "ProgressionLevel",
+    "ProgressionRequirement",
+    "MemberProgressionCard",
+    "MemberProgressionRequirement",
+    "MemberProgressionCompletion",
 ]

@@ -321,6 +321,18 @@ class EntityService:
                         role_id=role_id,
                         from_date=from_date
                     )
+
+                # Open / refresh progression card for this team assignment
+                try:
+                    from app.services.progression_service import ProgressionService
+                    ProgressionService(self.db_session).open_card_for_assignment(
+                        member_id=member_id, team_entity_id=entity_id
+                    )
+                except Exception as prog_err:
+                    logger.error(
+                        f"Progression card open failed for {member_id} on {entity_id}: {prog_err}",
+                        exc_info=True,
+                    )
             return True
         except EntityDoesNotExistError:
             raise
@@ -358,6 +370,16 @@ class EntityService:
             
             # Permanently delete each member's assignment
             for member_id in member_ids:
+                try:
+                    from app.services.progression_service import ProgressionService
+                    ProgressionService(self.db_session).lock_card_on_remove(
+                        member_id=member_id, team_entity_id=entity_id
+                    )
+                except Exception as prog_err:
+                    logger.error(
+                        f"Progression lock on remove failed for {member_id}: {prog_err}",
+                        exc_info=True,
+                    )
                 self.entity_repository.delete_member_from_entity(
                     entity_id=entity_id,
                     member_id=member_id
@@ -472,6 +494,19 @@ class EntityService:
                         member_id=member_id,
                         role_id=transfer.role_id,
                         from_date=transfer.transfer_date
+                    )
+
+                try:
+                    from app.services.progression_service import ProgressionService
+                    ProgressionService(self.db_session).handle_transfer(
+                        member_id=member_id,
+                        from_entity_id=source_entity_id,
+                        to_entity_id=target_entity_id,
+                    )
+                except Exception as prog_err:
+                    logger.error(
+                        f"Progression transfer hook failed for {member_id}: {prog_err}",
+                        exc_info=True,
                     )
 
             return True
