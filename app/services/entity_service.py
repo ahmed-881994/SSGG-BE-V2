@@ -1,11 +1,14 @@
-from typing import Any, Dict, List, Optional
+from collections import defaultdict
+from typing import Any, Dict, List, Optional, Set, Tuple
 
-from sqlalchemy import and_, or_
+from sqlalchemy import or_
 from sqlalchemy.orm import Session
 
 from app.config.logging_config import logger
 from app.core.exceptions import (EntityAlreadyExistsError,
                                  EntityDoesNotExistError, ServiceError)
+from app.models.attendance_model import Attendance
+from app.models.attendance_state_model import AttendanceState
 from app.models.entity_member_model import EntityMember
 from app.models.event_entity_model import EventEntity
 from app.models.event_model import Event
@@ -13,9 +16,8 @@ from app.models.member_model import Member
 from app.repositories.entity_repository import EntityRepository
 from app.schemas.entity_schema import EntityTransfer
 from app.util.attendance import (
-    dedupe_attendance_records,
+    attendance_state_rank,
     member_id_key,
-    serialize_attendance_record,
 )
 
 
@@ -544,7 +546,11 @@ class EntityService:
             )
             
     def get_entity_attendance(self, entity_id: int, include_children: bool = False):
-        """Get attendance data for an entity, optionally including descendant entities."""
+        """Get attendance data for an entity, optionally including descendant entities.
+
+        Uses lean column queries (no ORM relationship hydration) for the large
+        attendance fan-out, then assembles the response in memory.
+        """
         try:
             entity = self.entity_repository.get_entity_by_entity_id(entity_id)
             if entity is None:
@@ -557,45 +563,61 @@ class EntityService:
                 entity_ids = self.entity_repository.get_descendant_entity_ids(
                     entity_id, include_self=True
                 )
-                member_keys = {
-                    member_id_key(member_id)
-                    for member_id in self.entity_repository.get_active_member_ids(entity_ids)
-                }
-                entity_events = self._events_for_entity_ids(entity_ids)
             else:
-                member_keys = {
-                    member_id_key(member.member_id)
-                    for member in entity.members
-                    if member and member.member_id
+                entity_ids = [entity_id]
+
+            entity_events = self._events_for_entity_ids(entity_ids)
+            event_ids = [event.event_id for event in entity_events]
+            attendance_by_event = self._attendance_rows_by_event_ids(event_ids, entity_ids)
+
+            member_name_by_id = self._member_names_by_ids(
+                {
+                    member_id
+                    for rows in attendance_by_event.values()
+                    for member_id, _state_id in rows
                 }
-                entity_events = entity.all_events if hasattr(entity, "all_events") else []
+            )
+            state_by_id = self._attendance_states_by_id()
 
             events_payload = []
             attendance_records_count = 0
             attended_count = 0
 
             for event in entity_events:
-                records = getattr(event, "attendance_records", None) or []
-                matching_records = [
-                    record for record in records
-                    if record.member and member_id_key(record.member.member_id) in member_keys
-                ]
-                unique_records = dedupe_attendance_records(matching_records)
-                attendance_records_count += len(unique_records)
-                attended_count += sum(
-                    1 for record in unique_records if record.attendance_state_id in [1, 4]
-                )
+                unique_rows = attendance_by_event.get(event.event_id, [])
+                attendance_payload = []
+                for member_id, state_id in unique_rows:
+                    attendance_records_count += 1
+                    if state_id in (1, 4):
+                        attended_count += 1
+                    names = member_name_by_id.get(member_id_key(member_id), ("", ""))
+                    state = state_by_id.get(state_id)
+                    state_en = state[0] if state else None
+                    state_ar = state[1] if state else None
+                    attendance_payload.append({
+                        "MemberID": member_id,
+                        "MemberName": {
+                            "EN": names[0] or "",
+                            "AR": names[1] or "",
+                        },
+                        "AttendanceState": {
+                            "AttendanceStateID": state_id,
+                            "AttendanceStateName": {
+                                "EN": state_en,
+                                "AR": state_ar,
+                            },
+                        },
+                    })
+
                 events_payload.append({
-                    "event_id": event.event_id,
-                    "event_name": {
-                        "en": event.event_name_en,
-                        "ar": event.event_name_ar
+                    "EventID": event.event_id,
+                    "EventName": {
+                        "EN": event.event_name_en,
+                        "AR": event.event_name_ar,
                     },
-                    "event_start_date": event.event_start_date,
-                    "event_end_date": event.event_end_date,
-                    "attendance": [
-                        serialize_attendance_record(record) for record in unique_records
-                    ],
+                    "EventStartDate": event.event_start_date.isoformat() if event.event_start_date else None,
+                    "EventEndDate": event.event_end_date.isoformat() if event.event_end_date else None,
+                    "Attendance": attendance_payload,
                 })
 
             attendance_percentage = (
@@ -603,10 +625,11 @@ class EntityService:
                 if attendance_records_count > 0 else 0
             )
 
+            # Already aliased for JSONResponse — avoids pydantic re-validation of large payloads.
             return {
-                "events": events_payload,
-                "total_events": len(events_payload),
-                "attendance_percentage": attendance_percentage,
+                "TotalEvents": len(events_payload),
+                "AttendancePercentage": attendance_percentage,
+                "Events": events_payload,
             }
         except EntityDoesNotExistError:
             raise
@@ -621,15 +644,91 @@ class EntityService:
         """Return unique events organized by or participated in by the given entities."""
         if not entity_ids:
             return []
+        participating_event_ids = (
+            self.db_session.query(EventEntity.event_id)
+            .filter(EventEntity.entity_id.in_(entity_ids))
+        )
         return (
             self.db_session.query(Event)
-            .outerjoin(EventEntity, EventEntity.event_id == Event.event_id)
             .filter(
                 or_(
                     Event.organizing_entity_id.in_(entity_ids),
-                    EventEntity.entity_id.in_(entity_ids),
+                    Event.event_id.in_(participating_event_ids),
                 )
             )
-            .distinct()
+            .order_by(Event.event_start_date.asc(), Event.event_id.asc())
             .all()
         )
+
+    def _attendance_rows_by_event_ids(
+        self,
+        event_ids: List[int],
+        entity_ids: List[int],
+    ) -> Dict[int, List[Tuple[str, Optional[int]]]]:
+        """Load lean attendance rows for active members of the entity tree."""
+        if not event_ids or not entity_ids:
+            return {}
+
+        active_members = (
+            self.db_session.query(EntityMember.member_id)
+            .filter(
+                EntityMember.entity_id.in_(entity_ids),
+                EntityMember.date_to.is_(None),
+            )
+            .distinct()
+            .subquery()
+        )
+
+        rows = (
+            self.db_session.query(
+                Attendance.event_id,
+                Attendance.member_id,
+                Attendance.attendance_state_id,
+            )
+            .filter(
+                Attendance.event_id.in_(event_ids),
+                Attendance.member_id.in_(self.db_session.query(active_members.c.member_id)),
+            )
+            .all()
+        )
+
+        by_event: Dict[int, Dict[str, Tuple[str, Optional[int]]]] = defaultdict(dict)
+        for event_id, member_id, state_id in rows:
+            key = member_id_key(member_id)
+            if not key:
+                continue
+            existing = by_event[event_id].get(key)
+            if existing is None or attendance_state_rank(state_id) > attendance_state_rank(existing[1]):
+                by_event[event_id][key] = (member_id, state_id)
+
+        return {
+            event_id: list(members.values())
+            for event_id, members in by_event.items()
+        }
+
+    def _member_names_by_ids(
+        self,
+        member_ids: Set[str],
+    ) -> Dict[str, Tuple[Optional[str], Optional[str]]]:
+        if not member_ids:
+            return {}
+        rows = (
+            self.db_session.query(Member.member_id, Member.name_en, Member.name_ar)
+            .filter(Member.member_id.in_(list(member_ids)))
+            .all()
+        )
+        return {
+            member_id_key(member_id): (name_en, name_ar)
+            for member_id, name_en, name_ar in rows
+        }
+
+    def _attendance_states_by_id(self) -> Dict[int, Tuple[Optional[str], Optional[str]]]:
+        rows = self.db_session.query(
+            AttendanceState.attendance_state_id,
+            AttendanceState.attendance_state_name_en,
+            AttendanceState.attendance_state_name_ar,
+        ).all()
+        return {
+            state_id: (name_en, name_ar)
+            for state_id, name_en, name_ar in rows
+        }
